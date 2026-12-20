@@ -1,0 +1,29 @@
+name: clock
+on:
+  schedule:
+    - cron: "17 5 * * *"     # once a day, 05:17 UTC
+  workflow_dispatch:          # and by hand from the Actions tab
+permissions:
+  contents: write
+concurrency: clock
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - run: python clock.py
+        env:
+          IA_ACCESS_KEY: ${{ secrets.IA_ACCESS_KEY }}   # optional: archive.org keys
+          IA_SECRET_KEY: ${{ secrets.IA_SECRET_KEY }}
+      - run: python clock.py --verify
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet || git commit -m "tick $(date -u +%FT%TZ)"
+          git push

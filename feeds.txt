@@ -1,0 +1,15 @@
+# Fact-checkers' feeds, one URL per line. Not yet checked from here (the
+# sandbox blocks these sites); the first runs will show which ones work.
+# Pages without ClaimReview markup are skipped, so mixed feeds are fine.
+https://fullfact.org/feed/                      # UK, English
+https://www.politifact.com/rss/factchecks/      # US, English
+https://www.factcheck.org/feed/                 # US, English
+https://www.snopes.com/feed/                    # US, English
+https://science.feedback.org/feed/              # science, English
+https://leadstories.com/atom.xml                # US, English
+https://correctiv.org/faktencheck/feed/         # Germany, German
+https://www.mimikama.org/feed/                  # Austria, German
+https://www.newtral.es/feed/                    # Spain, Spanish
+https://teyit.org/feed                          # Turkey, Turkish
+https://africacheck.org/rss.xml                 # Africa, English/French
+https://www.boomlive.in/feed                    # India, English
