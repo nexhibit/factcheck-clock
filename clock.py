@@ -186,17 +186,21 @@ def run():
     now = datetime.now(timezone.utc).replace(microsecond=0)
     stamp = now.strftime("%Y-%m-%dT%H%M%SZ")
 
-    new = []
+    new, status = [], {}
     for line in (ROOT / "feeds.txt").read_text().splitlines():
         feed = line.split("#", 1)[0].strip()
         if not feed:
             continue
         try:
-            for link in feed_links(fetch(feed)):
+            links = feed_links(fetch(feed))
+            status[feed] = [len(links), 0, 0]       # links in feed, new, fact-checks logged
+            for link in links:
                 if link not in seen and link not in [n[0] for n in new]:
                     new.append((link, feed))
+                    status[feed][1] += 1
         except Exception as e:
-            print(f"feed failed: {feed}: {type(e).__name__}", file=sys.stderr)
+            status[feed] = f"error {getattr(e, 'code', '')} {type(e).__name__}".replace("  ", " ")
+            print(f"feed failed: {feed}: {status[feed]}", file=sys.stderr)
     new = new[:MAX_NEW]
 
     entries = []
@@ -220,6 +224,7 @@ def run():
                 media.append(fingerprint_image(urllib.parse.urljoin(link, html.unescape(c.group(1)))))
             except Exception as e:
                 print(f"image failed: {link}: {type(e).__name__}", file=sys.stderr)
+        status[feed][2] += 1
         entries.append({
             "v": 1, "seen": now.isoformat().replace("+00:00", "Z"),
             "factcheck": {"url": link, "feed": feed, "publisher": publisher, "published": published},
@@ -246,6 +251,9 @@ def run():
     for pending in LOG.rglob("*.ots"):                  # pending -> Bitcoin-anchored
         ots("upgrade", str(pending))
     SEEN.write_text("".join(s + "\n" for s in sorted(seen)))
+    # which feeds work: overwritten each run, so the repository always shows the latest
+    (STATE / "feeds-status.txt").write_text(f"# {stamp}: links in feed / new / fact-checks logged\n" + "".join(
+        f"{v if isinstance(v, str) else ' / '.join(map(str, v)):>18}  {k}\n" for k, v in status.items()))
     print(f"{stamp}: {len(new)} new links, {len(entries)} fact-checks logged")
 
 
