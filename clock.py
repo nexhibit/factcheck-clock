@@ -55,7 +55,12 @@ def fetch(url, data=None, headers=None):
 # ---------- reading feeds and pages ----------
 
 def feed_links(xml_bytes):
-    root = ET.fromstring(xml_bytes)
+    try:
+        root = ET.fromstring(xml_bytes)
+    except ET.ParseError:                     # broken XML (e.g. undeclared prefix): fall back
+        text = xml_bytes.decode("utf-8", "replace")
+        return [html.unescape(l.strip()) for l in
+                re.findall(r"<item[^>]*>.*?<link>\s*(?:<!\[CDATA\[)?(.*?)(?:\]\]>)?\s*</link>", text, re.S)]
     links = []
     for el in root.iter():
         tag = el.tag.rsplit("}", 1)[-1]
