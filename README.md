@@ -6,7 +6,7 @@ A small public log of published fact-checks, with timestamps anyone can check. O
 
 ## What it stores
 
-For each fact-check found in the feeds in `feeds.txt`:
+For each fact-check found in the feeds in `feeds.txt`, or added in the last 30 days to the public [Data Commons ClaimReview feed](https://datacommons.org/factcheck/download) (CC BY):
 
 - the fact-check's URL, publisher and date;
 - from its [ClaimReview](https://schema.org/ClaimReview) markup: the claim as the fact-checker summarised it, the rating, and **SHA-256 hashes** of the links to where the claim appeared. Those links often point to posts by ordinary people, so the log does not republish them; anyone holding a link can hash it (exactly as the fact-checker published it) and look it up;
@@ -40,7 +40,7 @@ If an entry harms someone, open an issue or ask the maintainer. The entry is rep
 python clock.py --redact <entry-sha256> <reason>
 ```
 
-The stamps stay valid, because they cover the hash, not the text. Every redaction is listed in `state/redactions.txt`, so removals are visible and the text is gone.
+The stamps stay valid, because they cover the hash, not the text. Every redaction is listed in `state/redactions.txt`, so removals are visible and the text is gone. `state/redacted-urls.txt` keeps a hash of the article address, so a later run does not log it again.
 
 ## Running it
 

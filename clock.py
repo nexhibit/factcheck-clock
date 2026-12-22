@@ -2,7 +2,8 @@
 """The clock: a tiny append-only, timestamped log of published fact-checks.
 
 Each run:
-  1. reads the fact-checkers' RSS/Atom feeds listed in feeds.txt;
+  1. reads the fact-checkers' RSS/Atom feeds listed in feeds.txt, plus the
+     public Data Commons ClaimReview feed (recent entries only);
   2. for each new article, extracts its ClaimReview markup (claim, rating,
      hashes of the links to where the claim appeared) and fingerprints its lead image (SHA-256 plus
      a 64-bit perceptual dHash, so recycled pictures can be matched later);
@@ -26,14 +27,18 @@ Usage:  python clock.py            run once
 import hashlib, html, io, json, os, re, subprocess, sys, time
 import urllib.parse, urllib.request
 import xml.etree.ElementTree as ET
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 LOG, STATE = ROOT / "log", ROOT / "state"
-SEEN, HEAD = STATE / "seen.txt", STATE / "HEAD"
+SEEN, HEAD, REMOVED = STATE / "seen.txt", STATE / "HEAD", STATE / "redacted-urls.txt"
 UA = "factcheck-clock/0.1 (public-interest archive; see repository README)"
-MAX_NEW = int(os.environ.get("CLOCK_MAX_NEW", "80"))   # articles per run
+CLAIMREVIEW_FEED = os.environ.get("CLOCK_CLAIMREVIEW_FEED",
+    "https://storage.googleapis.com/datacommons-feeds/claimreview/latest/data.json")
+WINDOW_DAYS = 30                                        # how far back to read that feed
+MAX_FEED_BYTES = 1024 * 1024 * 1024
+MAX_NEW = int(os.environ.get("CLOCK_MAX_NEW", "120"))  # articles per run, shared between sources
 MAX_BYTES = 10 * 1024 * 1024
 PAUSE = 1.0                                             # seconds between requests
 
@@ -42,11 +47,13 @@ def sha256(b):
     return hashlib.sha256(b).hexdigest()
 
 
-def fetch(url, data=None, headers=None):
+def fetch(url, data=None, headers=None, limit=MAX_BYTES):
+    if not url.startswith(("http://", "https://")):       # never file:// and the like
+        raise ValueError("not a web address")
     req = urllib.request.Request(url, data=data, headers={"User-Agent": UA, **(headers or {})})
     with urllib.request.urlopen(req, timeout=30) as r:
-        body = r.read(MAX_BYTES + 1)
-    if len(body) > MAX_BYTES:
+        body = r.read(limit + 1)
+    if len(body) > limit:
         raise ValueError("too large")
     time.sleep(PAUSE)
     return body
@@ -112,34 +119,70 @@ def hashed(urls):
     return [sha256(u.encode()) for u in urls]
 
 
-def claim_reviews(page):
+def read_review(n):
+    """One ClaimReview object -> (review, publisher, published)."""
+    def obj(x):
+        x = x[0] if isinstance(x, list) and x else x
+        return x if isinstance(x, dict) else {}
+    item, rating, author = obj(n.get("itemReviewed")), obj(n.get("reviewRating")), obj(n.get("author"))
+    return {
+        "claim": n.get("claimReviewed"),
+        "rating": rating.get("alternateName"),
+        "claim_date": item.get("datePublished"),
+        "appearances_sha256": hashed(urls_of(item.get("appearance"))),
+        "first_appearance_sha256": (hashed(urls_of(item.get("firstAppearance"))) or [None])[0],
+    }, author.get("name"), n.get("datePublished")
+
+
+def collect(nodes):
     reviews, publisher, published = [], None, None
+    for n in nodes:
+        review, pub, date = read_review(n)
+        reviews.append(review)
+        publisher, published = publisher or pub, published or date
+    return reviews, publisher, published
+
+
+def claim_reviews(page):
+    nodes = []
     for block in LDJSON.findall(page):
         try:
             data = json.loads(html.unescape(block.strip()))
         except ValueError:
             continue
-        for n in walk(data):
-            types = as_list(n.get("@type"))
-            if "ClaimReview" not in types:
-                continue
-            item = n.get("itemReviewed") or {}
-            rating = n.get("reviewRating") or {}
-            author = n.get("author") or {}
-            if isinstance(author, list):
-                author = author[0] if author else {}
-            publisher = publisher or (author.get("name") if isinstance(author, dict) else None)
-            published = published or n.get("datePublished")
-            reviews.append({
-                "claim": n.get("claimReviewed"),
-                "rating": rating.get("alternateName") if isinstance(rating, dict) else None,
-                "claim_date": item.get("datePublished") if isinstance(item, dict) else None,
-                "appearances_sha256": hashed(urls_of(item.get("appearance")))
-                                      if isinstance(item, dict) else [],
-                "first_appearance_sha256": (hashed(urls_of(item.get("firstAppearance"))) or [None])[0]
-                                           if isinstance(item, dict) else None,
-            })
-    return reviews, publisher, published
+        nodes += [n for n in walk(data) if "ClaimReview" in as_list(n.get("@type"))]
+    return collect(nodes)
+
+
+def claimreview_feed(now):
+    """Recent entries of the Data Commons feed: {article URL: [ClaimReview, ...]}."""
+    since = (now - timedelta(days=WINDOW_DAYS)).strftime("%Y-%m-%d")
+    found = {}
+    for el in json.loads(fetch(CLAIMREVIEW_FEED, limit=MAX_FEED_BYTES))["dataFeedElement"]:
+        if (el.get("dateCreated") or "")[:10] < since:
+            continue
+        for n in as_list(el.get("item")):
+            if isinstance(n, dict) and "ClaimReview" in as_list(n.get("@type")):
+                url = n.get("url")
+                if isinstance(url, str) and url.startswith(("http://", "https://")):
+                    found.setdefault(url.strip(), []).append(n)
+    return found
+
+
+def url_key(url):
+    """The same article under http/https, www, or a trailing slash is one article."""
+    u = urllib.parse.urlsplit(url)
+    return u.netloc.lower().removeprefix("www.") + u.path.rstrip("/") + (f"?{u.query}" if u.query else "")
+
+
+def take_turns(queues, limit):
+    """One article from each source in turn, so no source can use up the limit."""
+    out, queues = [], [list(q) for q in queues]
+    while len(out) < limit and any(queues):
+        for q in queues:
+            if q and len(out) < limit:
+                out.append(q.pop(0))
+    return out
 
 
 def fingerprint_image(url):
@@ -185,40 +228,75 @@ def ots(*args):
         return None
 
 
+def logged_urls():
+    """Keys of every logged article, and hashes of the keys of redacted ones."""
+    keys = set()
+    for jl in LOG.rglob("*.jsonl"):
+        for line in jl.read_text().split("\n")[:-1]:
+            obj = json.loads(line)
+            if "factcheck" in obj:
+                keys.add(url_key(obj["factcheck"]["url"]))
+    removed = set(REMOVED.read_text().split()) if REMOVED.exists() else set()
+    return keys, removed
+
+
 def run():
     STATE.mkdir(exist_ok=True)
     seen = set(SEEN.read_text().split()) if SEEN.exists() else set()
     now = datetime.now(timezone.utc).replace(microsecond=0)
     stamp = now.strftime("%Y-%m-%dT%H%M%SZ")
 
-    new, status = [], {}
+    logged, removed = logged_urls()
+    done = {url_key(u) for u in seen} | logged
+    queues, status, queued = [], {}, set()
+
+    def add_source(name, links, skip):
+        q = []
+        for link in links:
+            k = url_key(link)
+            if k not in skip and k not in queued and sha256(k.encode()) not in removed:
+                queued.add(k)
+                q.append((link, name))
+        queues.append(q)
+        status[name] = [len(links), len(q), 0, 0]      # in feed, new, logged, waiting
+
+    def failed(name, e):
+        status[name] = f"error {getattr(e, 'code', '')} {type(e).__name__}".replace("  ", " ")
+        print(f"feed failed: {name}: {status[name]}", file=sys.stderr)
+
     for line in (ROOT / "feeds.txt").read_text().splitlines():
         feed = line.split("#", 1)[0].strip()
-        if not feed:
-            continue
-        try:
-            links = feed_links(fetch(feed))
-            status[feed] = [len(links), 0, 0]       # links in feed, new, fact-checks logged
-            for link in links:
-                if link not in seen and link not in [n[0] for n in new]:
-                    new.append((link, feed))
-                    status[feed][1] += 1
-        except Exception as e:
-            status[feed] = f"error {getattr(e, 'code', '')} {type(e).__name__}".replace("  ", " ")
-            print(f"feed failed: {feed}: {status[feed]}", file=sys.stderr)
-    new = new[:MAX_NEW]
+        if feed:
+            try:
+                add_source(feed, feed_links(fetch(feed)), done)
+            except Exception as e:
+                failed(feed, e)
+    known = {}
+    try:
+        known = claimreview_feed(now)
+        # skip only what is logged: an article seen without markup may appear here
+        add_source(CLAIMREVIEW_FEED, list(known), logged)
+    except Exception as e:
+        failed(CLAIMREVIEW_FEED, e)
+    new = take_turns(queues, MAX_NEW)
+    for q in queues:
+        if q:
+            status[q[0][1]][3] = len(q) - sum(1 for n in new if n[1] == q[0][1])
 
     entries = []
     for link, feed in new:
+        page = ""
         try:
             page = fetch(link).decode("utf-8", "replace")
         except Exception as e:
             print(f"page failed: {link}: {type(e).__name__}", file=sys.stderr)
-            if getattr(e, "code", None) in (404, 410):   # gone for good: stop retrying
-                seen.add(link)
-            continue
+            if link not in known:
+                if getattr(e, "code", None) in (404, 410):   # gone for good: stop retrying
+                    seen.add(link)
+                continue
         seen.add(link)
-        reviews, publisher, published = claim_reviews(page)
+        # the feed already carries the review, so an unreachable page is still logged
+        reviews, publisher, published = collect(known[link]) if link in known else claim_reviews(page)
         if not reviews:            # not a fact-check (news, podcast, ...): remember, don't log
             continue
         media = []
@@ -257,7 +335,7 @@ def run():
         ots("upgrade", str(pending))
     SEEN.write_text("".join(s + "\n" for s in sorted(seen)))
     # which feeds work: overwritten each run, so the repository always shows the latest
-    (STATE / "feeds-status.txt").write_text(f"# {stamp}: links in feed / new / fact-checks logged\n" + "".join(
+    (STATE / "feeds-status.txt").write_text(f"# {stamp}: in feed / new / logged / waiting for the next run\n" + "".join(
         f"{v if isinstance(v, str) else ' / '.join(map(str, v)):>18}  {k}\n" for k, v in status.items()))
     print(f"{stamp}: {len(new)} new links, {len(entries)} fact-checks logged")
 
@@ -290,6 +368,10 @@ def redact(entry_hash, reason):
         lines = jl.read_text().split("\n")[:-1]
         for i, line in enumerate(lines):
             if sha256(line.encode()) == entry_hash:
+                url = json.loads(line).get("factcheck", {}).get("url")
+                if url:                              # so a later run does not log it again
+                    with open(REMOVED, "a") as f:
+                        f.write(sha256(url_key(url).encode()) + "\n")
                 lines[i] = json.dumps({"tombstone": entry_hash, "reason": reason}, sort_keys=True)
                 jl.write_text("\n".join(lines) + "\n")
                 with open(STATE / "redactions.txt", "a") as f:

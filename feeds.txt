@@ -1,13 +1,14 @@
 # Fact-checkers' feeds, one URL per line. state/feeds-status.txt shows how
 # each one did in the latest run.
 # Pages without ClaimReview markup are skipped, so mixed feeds are fine.
+# The Data Commons ClaimReview feed is always read as well (see clock.py).
 https://fullfact.org/feed/                      # UK, English
-https://www.politifact.com/rss/factchecks/      # US, English
+# https://www.politifact.com/rss/factchecks/    # US: off, no ClaimReview found in 20 articles
 # https://www.factcheck.org/feed/               # US: off, no ClaimReview found in 10 articles
 https://www.snopes.com/feed/                    # US, English
 https://science.feedback.org/feed/              # science, English
 https://leadstories.com/atom.xml                # US, English
-https://correctiv.org/feed/                     # Germany, German (the faktencheck feed had 1 item)
+# https://correctiv.org/feed/                   # Germany: off, 100 links, no ClaimReview found
 https://www.mimikama.org/feed/                  # Austria, German
 https://www.newtral.es/feed/                    # Spain, Spanish
 # https://teyit.org/feed                        # Turkey: off, no ClaimReview found in 10 articles
