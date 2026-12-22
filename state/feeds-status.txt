@@ -1,10 +1,9 @@
-# 2026-12-21T130325Z: links in feed / new / fact-checks logged
-        10 / 0 / 0  https://fullfact.org/feed/
-       20 / 20 / 0  https://www.politifact.com/rss/factchecks/
-        20 / 3 / 1  https://www.snopes.com/feed/
-        10 / 0 / 0  https://science.feedback.org/feed/
-        15 / 0 / 0  https://leadstories.com/atom.xml
-     100 / 100 / 0  https://correctiv.org/feed/
-        20 / 6 / 0  https://www.mimikama.org/feed/
-        10 / 2 / 0  https://www.newtral.es/feed/
-         2 / 0 / 0  https://www.boomlive.in/feed
+# 2026-12-22T051147Z: in feed / new / logged / waiting for the next run
+    10 / 2 / 2 / 0  https://fullfact.org/feed/
+    20 / 4 / 3 / 0  https://www.snopes.com/feed/
+    10 / 0 / 0 / 0  https://science.feedback.org/feed/
+    15 / 8 / 8 / 0  https://leadstories.com/atom.xml
+    20 / 8 / 1 / 0  https://www.mimikama.org/feed/
+    10 / 9 / 4 / 0  https://www.newtral.es/feed/
+     2 / 0 / 0 / 0  https://www.boomlive.in/feed
+323 / 323 / 89 / 234  https://storage.googleapis.com/datacommons-feeds/claimreview/latest/data.json
