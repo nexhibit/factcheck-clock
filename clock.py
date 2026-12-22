@@ -134,9 +134,16 @@ def read_review(n):
     }, author.get("name"), n.get("datePublished")
 
 
+def is_factcheck(n):
+    """Any site can use the ClaimReview tag, and marketing pages do. A real
+    fact-check states a claim and gives a verdict in words."""
+    review = read_review(n)[0]
+    return all(isinstance(review[k], str) and review[k].strip() for k in ("claim", "rating"))
+
+
 def collect(nodes):
     reviews, publisher, published = [], None, None
-    for n in nodes:
+    for n in filter(is_factcheck, nodes):
         review, pub, date = read_review(n)
         reviews.append(review)
         publisher, published = publisher or pub, published or date
@@ -162,7 +169,7 @@ def claimreview_feed(now):
         if (el.get("dateCreated") or "")[:10] < since:
             continue
         for n in as_list(el.get("item")):
-            if isinstance(n, dict) and "ClaimReview" in as_list(n.get("@type")):
+            if isinstance(n, dict) and "ClaimReview" in as_list(n.get("@type")) and is_factcheck(n):
                 url = n.get("url")
                 if isinstance(url, str) and url.startswith(("http://", "https://")):
                     found.setdefault(url.strip(), []).append(n)
