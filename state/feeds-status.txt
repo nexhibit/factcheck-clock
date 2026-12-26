@@ -1,9 +1,9 @@
-# 2026-12-25T121740Z: in feed / new / logged / waiting for the next run
+# 2026-12-26T114354Z: in feed / new / logged / waiting for the next run
     10 / 0 / 0 / 0  https://fullfact.org/feed/
-    20 / 9 / 3 / 0  https://www.snopes.com/feed/
+    20 / 1 / 1 / 0  https://www.snopes.com/feed/
     10 / 0 / 0 / 0  https://science.feedback.org/feed/
-    15 / 1 / 1 / 0  https://leadstories.com/atom.xml
+    15 / 0 / 0 / 0  https://leadstories.com/atom.xml
     20 / 1 / 0 / 0  https://www.mimikama.org/feed/
-    10 / 1 / 0 / 0  https://www.newtral.es/feed/
+    10 / 3 / 1 / 0  https://www.newtral.es/feed/
      5 / 0 / 0 / 0  https://www.boomlive.in/feed
-   329 / 2 / 2 / 0  https://storage.googleapis.com/datacommons-feeds/claimreview/latest/data.json
+  error ValueError  https://storage.googleapis.com/datacommons-feeds/claimreview/latest/data.json
